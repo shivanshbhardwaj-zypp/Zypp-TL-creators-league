@@ -74,6 +74,7 @@ export function seed(): DB {
   })
 
   const db: DB = {
+    roster: [],
     participants,
     submissions,
     milestones: [

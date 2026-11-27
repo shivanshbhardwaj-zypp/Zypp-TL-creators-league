@@ -281,7 +281,11 @@ const ROUTES: Route[] = [
     method: 'GET', re: /^\/admin\/participants$/, role: 'admin', fn: ({ env }) => {
       const db = env.load()
       const ranks = new Map(leaderboard(db).map((r) => [r.participantId, r.rank]))
-      return db.participants.map((p) => ({ ...p, ...totals(db.submissions.filter((s) => s.participantId === p.id)), rank: ranks.get(p.id) ?? null, rewards: rewardsOf(db, p.id) }))
+      const rows: any[] = db.participants.map((p) => ({ ...p, ...totals(db.submissions.filter((s) => s.participantId === p.id)), rank: ranks.get(p.id) ?? null, rewards: rewardsOf(db, p.id), inRoster: true }))
+      // Roster TLs who never registered still appear, so every TL is mapped to a city.
+      const registered = new Set(db.participants.map((p) => p.employeeId.toLowerCase()))
+      for (const r of db.roster) if (!registered.has(r.employeeId.toLowerCase())) rows.push({ id: `roster-${r.employeeId}`, name: r.name, employeeId: r.employeeId, city: r.city, email: '', registeredAt: '', ...totals([]), rank: null, rewards: 0, notRegistered: true })
+      return rows
     },
   },
   {

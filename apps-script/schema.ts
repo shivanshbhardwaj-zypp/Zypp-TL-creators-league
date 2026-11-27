@@ -15,6 +15,7 @@ export const SHEETS = {
   rewards: { name: 'REWARDS', id: 'Reward ID', headers: ['Reward ID', 'Participant ID', 'TL Name', 'Platform', 'Submission ID', 'Highest Milestone', 'Reward Amount', 'Reward Status', 'Reward Date', 'Claimed Views', 'Claim Date', 'Verified Views', 'Rejection Reason'] },
   settings: { name: 'CAMPAIGN_SETTINGS', id: 'Setting', headers: ['Setting', 'Value'] },
   leaderboard: { name: 'LEADERBOARD', id: 'Participant ID', headers: ['Rank', 'Participant ID', 'TL Name', 'City', 'Videos', 'Instagram Views', 'YouTube Views', 'Facebook Views', 'Total Verified Views', 'Rewards Earned'] },
+  roster: { name: 'TL_ROSTER', id: 'Employee Number', headers: ['Employee Number', 'Full Name', 'Location', 'City'] },
   logs: { name: 'SYNC_LOGS', id: 'Timestamp', headers: ['Timestamp', 'Operation', 'Status', 'Error Message', 'Related Record ID'] },
 } as const
 
@@ -27,7 +28,7 @@ export const DEFAULT_SETTINGS: [string, string][] = [
   ['Start Date', ''],
   ['End Date', ''],
   ['Eligible Platforms', 'Instagram, YouTube, Facebook'],
-  ['Available Cities', 'Delhi NCR, Mumbai, Pune, Bengaluru, Hyderabad, Rohtak, Jaipur'],
+  ['Available Cities', 'Delhi, Gurgaon, Noida, Ghaziabad, Faridabad, Mumbai, Pune, Bengaluru, Hyderabad, Jaipur'],
   ['Reward Milestones', '25000=200; 100000=500; 500000=1500; 1000000=3000; 10000000=15000'],
   ['Monthly Reward Cap', '15000'],
   ['Terms and Conditions Version', 'v1'],
@@ -54,7 +55,16 @@ export function parseMilestones(text: string): Milestone[] {
 }
 export const formatMilestones = (ms: Milestone[]) => [...ms].sort((a, b) => a.views - b.views).map((m) => `${m.views}=${m.amount}${m.active ? '' : ' (off)'}`).join('; ')
 
-export type Tables = { registrations: Rec[]; submissions: Rec[]; rewards: Rec[]; settings: Rec[] }
+export type Tables = { registrations: Rec[]; submissions: Rec[]; rewards: Rec[]; settings: Rec[]; roster?: Rec[] }
+
+// Roster "Location" is a hub name; map it to a campaign city.
+// shortcut: keyword list; a new hub name that matches none shows as-is: fill TL_ROSTER › City for it (that column always wins).
+const CITY_KEYWORDS: [RegExp, string][] = [
+  [/bangalore|bengaluru/i, 'Bengaluru'], [/mumbai|bombay/i, 'Mumbai'], [/hyderabad/i, 'Hyderabad'],
+  [/gurgaon|gurugram/i, 'Gurgaon'], [/noida/i, 'Noida'], [/ghaziabad/i, 'Ghaziabad'], [/faridabad/i, 'Faridabad'],
+  [/jaipur/i, 'Jaipur'], [/pune/i, 'Pune'], [/delhi|mundka|okhla|chhatarpur/i, 'Delhi'],
+]
+export const cityFromLocation = (loc: string) => CITY_KEYWORDS.find(([re]) => re.test(loc))?.[1] ?? loc.trim()
 
 export function fromTables(t: Tables): DB {
   const set = new Map(t.settings.map((r) => [s(r.Setting).toLowerCase(), r.Value]))
@@ -73,12 +83,16 @@ export function fromTables(t: Tables): DB {
     // Missing row = the T&C default of ₹15,000; 0 = no cap.
     monthlyCap: get('Monthly Reward Cap') == null ? 15000 : n(get('Monthly Reward Cap')) || null,
   }
+  const roster = (t.roster ?? []).filter((r) => s(r['Employee Number'])).map((r) => ({
+    employeeId: s(r['Employee Number']), name: s(r['Full Name']), city: s(r.City) || cityFromLocation(s(r.Location)),
+  }))
+  const rosterCity = new Map(roster.map((r) => [r.employeeId.toLowerCase(), r.city]))
   const participants: Participant[] = t.registrations.filter((r) => s(r['Participant ID'])).map((r) => ({
     id: s(r['Participant ID']),
     name: s(r.Name),
     employeeId: s(r['Employee ID']),
     email: s(r['Email ID']).toLowerCase(),
-    city: s(r.City),
+    city: rosterCity.get(s(r['Employee ID']).toLowerCase()) ?? s(r.City), // the roster decides each TL's city
     registeredAt: s(r['Registration Date']),
     status: s(r['Participant Status']).toLowerCase() === 'inactive' ? 'inactive' : 'active',
   }))
@@ -118,7 +132,7 @@ export function fromTables(t: Tables): DB {
       paidAt: status === 'paid' ? date : undefined,
     }
   })
-  return { participants, submissions, rewards, milestones: parseMilestones(s(get('Reward Milestones'))), audit: [], settings }
+  return { roster, participants, submissions, rewards, milestones: parseMilestones(s(get('Reward Milestones'))), audit: [], settings }
 }
 
 export function toTables(db: DB) {

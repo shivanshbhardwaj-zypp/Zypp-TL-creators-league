@@ -271,6 +271,9 @@ export function summary(db: DB, f: Filters) {
       city,
       tls: byP.size,
       registered: db.participants.filter((p) => p.city === city).length,
+      // Total TLs in the city: the roster when loaded, else everyone registered.
+      total: db.roster.length ? db.roster.filter((r) => r.city === city).length : db.participants.filter((p) => p.city === city).length,
+      avgVideos: byP.size ? Math.round((xs.length / byP.size) * 10) / 10 : 0, // over participating TLs only
       videos: xs.length,
       approved: xs.filter((s) => s.status === 'active').length,
       views,

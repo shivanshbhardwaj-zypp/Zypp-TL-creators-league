@@ -5,7 +5,7 @@ import { seed } from '../server/test-fixture'
 import { leaderboard, summary } from '../server/logic'
 import { handle } from './api'
 import { memEnv } from './test-env'
-import { fromTables, parseMilestones, toTables } from './schema'
+import { cityFromLocation, fromTables, parseMilestones, toTables } from './schema'
 
 const FORM = { name: 'Test TL', employeeId: 'ZYP9001', email: 'test.tl@zypp.app', city: 'Bengaluru', platform: 'instagram', url: 'https://www.instagram.com/reel/NewReel01/', terms: true }
 
@@ -162,4 +162,30 @@ test('admin saves the Apify key from the dashboard: checked with Apify, stored s
   assert.ok(!JSON.stringify(info).includes('rightright')) // the key itself never goes back to the browser
   assert.equal(call('/admin/integrations/apify', 'PUT', { token: '' }, admin).data.apify, false)
   assert.equal(env.prop('APIFY_TOKEN'), undefined)
+})
+
+test('TL_ROSTER maps every TL to a city; city metrics: participated / total, unique entries, avg videos per participant', () => {
+  assert.deepEqual(['Yeshwantpur ( Bangalore )', 'SafedPul (Mumbai)', 'Moosapet Hub ( Hyderabad )', 'Noida 141 Hub', 'Okhla Hub', 'Mundka Hub', 'Chhatarpur Hub', 'Gurgaon', 'Jaipur', 'Somewhere New'].map(cityFromLocation),
+    ['Bengaluru', 'Mumbai', 'Hyderabad', 'Noida', 'Delhi', 'Delhi', 'Delhi', 'Gurgaon', 'Jaipur', 'Somewhere New'])
+  const base = toTables(seed())
+  const tables = {
+    ...base,
+    registrations: [
+      { 'Participant ID': 'P1', Name: 'A', 'Employee ID': 'MOB1', 'Email ID': 'a@x.in', City: 'Delhi NCR', 'Registration Date': '2026-11-01', 'Participant Status': 'Active' },
+      { 'Participant ID': 'P2', Name: 'B', 'Employee ID': 'MOB2', 'Email ID': 'b@x.in', City: 'Jaipur', 'Registration Date': '2026-11-01', 'Participant Status': 'Active' },
+    ],
+    submissions: ['P1', 'P1', 'P1', 'P2'].map((pid, i) => ({ 'Submission ID': `S${i}`, 'Participant ID': pid, Platform: 'Instagram', 'Content Link': `https://instagram.com/reel/x${i}`, 'Submission Date': '2026-11-02', 'Verification Status': 'Active', 'Verified Views': 100 })),
+    rewards: [],
+    roster: [
+      { 'Employee Number': 'MOB1', 'Full Name': 'A', Location: 'Okhla Hub', City: '' },
+      { 'Employee Number': 'MOB2', 'Full Name': 'B', Location: 'Jaipur', City: '' },
+      { 'Employee Number': 'MOB3', 'Full Name': 'C', Location: 'Jaipur', City: '' },
+      { 'Employee Number': 'MOB4', 'Full Name': 'D', Location: 'Hub X', City: 'Jaipur' },
+    ],
+  }
+  const db = fromTables(JSON.parse(JSON.stringify(tables)))
+  db.settings.cities = ['Delhi', 'Jaipur']
+  assert.equal(db.participants[0].city, 'Delhi') // roster wins over the form's "Delhi NCR"
+  const c = Object.fromEntries(summary(db, {}).cities.map((x) => [x.city, [x.tls, x.total, x.videos, x.avgVideos]]))
+  assert.deepEqual(c, { Delhi: [1, 1, 3, 3], Jaipur: [1, 3, 1, 1] }) // Jaipur: 1 of 3 TLs took part; avg over participants only
 })

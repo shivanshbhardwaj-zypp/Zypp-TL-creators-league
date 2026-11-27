@@ -59,7 +59,7 @@ const FORM = { name: 'Asha', employeeId: '00123', email: 'asha@zypp.app', city: 
 
 test('setup() creates the six sheets with the exact headers and default settings', () => {
   const { sheets, post } = load()
-  assert.deepEqual([...sheets.keys()], ['TL_REGISTRATIONS', 'VIDEO_SUBMISSIONS', 'REWARDS', 'CAMPAIGN_SETTINGS', 'LEADERBOARD', 'SYNC_LOGS'])
+  assert.deepEqual([...sheets.keys()], ['TL_REGISTRATIONS', 'VIDEO_SUBMISSIONS', 'REWARDS', 'CAMPAIGN_SETTINGS', 'LEADERBOARD', 'TL_ROSTER', 'SYNC_LOGS'])
   assert.deepEqual(sheets.get('TL_REGISTRATIONS')!.g[0], ['Participant ID', 'Name', 'Employee ID', 'Email ID', 'City', 'Registration Date', 'Participant Status'])
   assert.deepEqual(sheets.get('REWARDS')!.g[0], ['Reward ID', 'Participant ID', 'TL Name', 'Platform', 'Submission ID', 'Highest Milestone', 'Reward Amount', 'Reward Status', 'Reward Date', 'Claimed Views', 'Claim Date', 'Verified Views', 'Rejection Reason'])
   const settings = sheets.get('CAMPAIGN_SETTINGS')!.g

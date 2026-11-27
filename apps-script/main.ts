@@ -53,6 +53,7 @@ function env(): Env {
       submissions: readRecords(SHEETS.submissions.name),
       rewards: readRecords(SHEETS.rewards.name),
       settings: readRecords(SHEETS.settings.name),
+      roster: book().getSheetByName(SHEETS.roster.name) ? readRecords(SHEETS.roster.name) : [],
     }),
     save: (db) => {
       const t = toTables(db)

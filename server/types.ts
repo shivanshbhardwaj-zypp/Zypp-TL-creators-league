@@ -68,7 +68,11 @@ export interface Settings {
   monthlyCap: number | null // max reward per participant per calendar month (T&C 5); null = no cap
 }
 
+/** TL_ROSTER row: every TL in the company, whether or not they took part. Source of each TL's city and of per-city totals. */
+export interface RosterTL { employeeId: string; name: string; city: string }
+
 export interface DB {
+  roster: RosterTL[]
   participants: Participant[]
   submissions: Submission[]
   milestones: Milestone[]

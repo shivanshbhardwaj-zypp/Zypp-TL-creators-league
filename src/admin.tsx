@@ -71,11 +71,12 @@ function CityCards({ s }: { s: Summary }) {
         <button key={c.city} className="card city" onClick={() => nav(`/admin/cities/${encodeURIComponent(c.city)}`)}>
           <header className="card-h"><h3><MapPin size={15} /> {c.city}</h3><span className="link sm">Leaderboard →</span></header>
           <div className="stats">
-            <Stat label="Participating TLs" value={`${c.tls} / ${c.registered}`} />
+            <Stat label="Participation" value={`${c.tls} / ${c.total}`} />
+            <Stat label="Unique entries" value={num(c.tls)} />
+            <Stat label="Avg videos / participant" value={c.avgVideos.toFixed(1)} />
             <Stat label="Submitted videos" value={num(c.videos)} />
             <Stat label="Active videos" value={num(c.approved)} />
             <Stat label="Views" value={num(c.views)} />
-            <Stat label="Avg views / TL" value={num(c.avgPerParticipant)} />
             <Stat label="Top performer" value={c.top ? c.top.name : '—'} tone="green" />
           </div>
         </button>
@@ -315,9 +316,21 @@ function ReviewDrawer({ sub, onClose, onSaved }: { sub: any; onClose: () => void
 
 export function Participants() {
   const q = useApi<any[]>('/admin/participants')
+  const s = useApi<Summary>('/admin/summary')
   return (
     <>
-      <PageHead title="Participants" sub="All registered TLs and their campaign totals" />
+      <PageHead title="Participants" sub="Every TL from the TL_ROSTER sheet, mapped to their city, with their campaign totals" />
+      <Async q={s}>{(d) => (
+        <Card title="Participation by city" sub="Participated = TLs who uploaded at least one video">
+          <DataTable rows={d.cities.map((c: any) => ({ ...c, id: c.city }))} initialSort={{ key: 'tls', dir: -1 }} pageSize={20} cols={[
+            { key: 'city', label: 'City', render: (c: any) => <strong>{c.city}</strong> },
+            { key: 'tls', label: 'Participated / total TLs', className: 'num', render: (c: any) => `${c.tls} / ${c.total}` },
+            { key: 'unique', label: 'Unique entries', className: 'num', sort: (c: any) => c.tls, render: (c: any) => num(c.tls) },
+            { key: 'videos', label: 'Videos', className: 'num' },
+            { key: 'avgVideos', label: 'Avg videos / participant', className: 'num', render: (c: any) => c.avgVideos.toFixed(1) },
+          ]} />
+        </Card>
+      )}</Async>
       <Async q={q}>{(rows) => (
         <Card>
           <DataTable
@@ -335,7 +348,7 @@ export function Participants() {
               { key: 'approved', label: 'Active', className: 'num' },
               { key: 'views', label: 'Views', className: 'num', render: (r) => <strong>{num(r.views)}</strong> },
               { key: 'rewards', label: 'Rewards', className: 'num', render: (r) => inr(r.rewards) },
-              { key: 'status', label: 'Status', sort: (r) => r.videos, render: (r) => (r.videos ? <Badge kind="active" /> : <Badge kind="registered" />) },
+              { key: 'status', label: 'Status', sort: (r) => r.videos, render: (r) => (r.videos ? <Badge kind="active" /> : r.notRegistered ? <span className="muted sm">Not participated</span> : <Badge kind="registered" />) },
             ]}
           />
         </Card>

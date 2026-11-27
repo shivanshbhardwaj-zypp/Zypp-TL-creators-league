@@ -275,6 +275,10 @@ var ZCL = (() => {
         city,
         tls: byP.size,
         registered: db.participants.filter((p) => p.city === city).length,
+        // Total TLs in the city: the roster when loaded, else everyone registered.
+        total: db.roster.length ? db.roster.filter((r) => r.city === city).length : db.participants.filter((p) => p.city === city).length,
+        avgVideos: byP.size ? Math.round(xs.length / byP.size * 10) / 10 : 0,
+        // over participating TLs only
         videos: xs.length,
         approved: xs.filter((s2) => s2.status === "active").length,
         views,
@@ -426,6 +430,7 @@ var ZCL = (() => {
     rewards: { name: "REWARDS", id: "Reward ID", headers: ["Reward ID", "Participant ID", "TL Name", "Platform", "Submission ID", "Highest Milestone", "Reward Amount", "Reward Status", "Reward Date", "Claimed Views", "Claim Date", "Verified Views", "Rejection Reason"] },
     settings: { name: "CAMPAIGN_SETTINGS", id: "Setting", headers: ["Setting", "Value"] },
     leaderboard: { name: "LEADERBOARD", id: "Participant ID", headers: ["Rank", "Participant ID", "TL Name", "City", "Videos", "Instagram Views", "YouTube Views", "Facebook Views", "Total Verified Views", "Rewards Earned"] },
+    roster: { name: "TL_ROSTER", id: "Employee Number", headers: ["Employee Number", "Full Name", "Location", "City"] },
     logs: { name: "SYNC_LOGS", id: "Timestamp", headers: ["Timestamp", "Operation", "Status", "Error Message", "Related Record ID"] }
   };
   var TEXT_COLUMNS = ["Participant ID", "Employee ID", "Submission ID", "Reward ID", "Content Link", "Related Record ID", "Value"];
@@ -435,7 +440,7 @@ var ZCL = (() => {
     ["Start Date", ""],
     ["End Date", ""],
     ["Eligible Platforms", "Instagram, YouTube, Facebook"],
-    ["Available Cities", "Delhi NCR, Mumbai, Pune, Bengaluru, Hyderabad, Rohtak, Jaipur"],
+    ["Available Cities", "Delhi, Gurgaon, Noida, Ghaziabad, Faridabad, Mumbai, Pune, Bengaluru, Hyderabad, Jaipur"],
     ["Reward Milestones", "25000=200; 100000=500; 500000=1500; 1000000=3000; 10000000=15000"],
     ["Monthly Reward Cap", "15000"],
     ["Terms and Conditions Version", "v1"]
@@ -457,11 +462,28 @@ var ZCL = (() => {
     }).sort((a, b) => a.views - b.views);
   }
   var formatMilestones = (ms) => [...ms].sort((a, b) => a.views - b.views).map((m) => `${m.views}=${m.amount}${m.active ? "" : " (off)"}`).join("; ");
+  var CITY_KEYWORDS = [
+    [/bangalore|bengaluru/i, "Bengaluru"],
+    [/mumbai|bombay/i, "Mumbai"],
+    [/hyderabad/i, "Hyderabad"],
+    [/gurgaon|gurugram/i, "Gurgaon"],
+    [/noida/i, "Noida"],
+    [/ghaziabad/i, "Ghaziabad"],
+    [/faridabad/i, "Faridabad"],
+    [/jaipur/i, "Jaipur"],
+    [/pune/i, "Pune"],
+    [/delhi|mundka|okhla|chhatarpur/i, "Delhi"]
+  ];
+  var cityFromLocation = (loc) => {
+    var _a, _b;
+    return (_b = (_a = CITY_KEYWORDS.find(([re]) => re.test(loc))) == null ? void 0 : _a[1]) != null ? _b : loc.trim();
+  };
   function fromTables(t) {
+    var _a;
     const set = new Map(t.settings.map((r) => [s(r.Setting).toLowerCase(), r.Value]));
     const get = (k) => {
-      var _a;
-      return (_a = set.get(k.toLowerCase())) != null ? _a : null;
+      var _a2;
+      return (_a2 = set.get(k.toLowerCase())) != null ? _a2 : null;
     };
     const listed = list(get("Eligible Platforms")).map((x) => x.toLowerCase());
     const eligible = listed.length ? listed : [...PLATFORMS];
@@ -476,15 +498,25 @@ var ZCL = (() => {
       // Missing row = the T&C default of ₹15,000; 0 = no cap.
       monthlyCap: get("Monthly Reward Cap") == null ? 15e3 : n(get("Monthly Reward Cap")) || null
     };
-    const participants = t.registrations.filter((r) => s(r["Participant ID"])).map((r) => ({
-      id: s(r["Participant ID"]),
-      name: s(r.Name),
-      employeeId: s(r["Employee ID"]),
-      email: s(r["Email ID"]).toLowerCase(),
-      city: s(r.City),
-      registeredAt: s(r["Registration Date"]),
-      status: s(r["Participant Status"]).toLowerCase() === "inactive" ? "inactive" : "active"
+    const roster = ((_a = t.roster) != null ? _a : []).filter((r) => s(r["Employee Number"])).map((r) => ({
+      employeeId: s(r["Employee Number"]),
+      name: s(r["Full Name"]),
+      city: s(r.City) || cityFromLocation(s(r.Location))
     }));
+    const rosterCity = new Map(roster.map((r) => [r.employeeId.toLowerCase(), r.city]));
+    const participants = t.registrations.filter((r) => s(r["Participant ID"])).map((r) => {
+      var _a2;
+      return {
+        id: s(r["Participant ID"]),
+        name: s(r.Name),
+        employeeId: s(r["Employee ID"]),
+        email: s(r["Email ID"]).toLowerCase(),
+        city: (_a2 = rosterCity.get(s(r["Employee ID"]).toLowerCase())) != null ? _a2 : s(r.City),
+        // the roster decides each TL's city
+        registeredAt: s(r["Registration Date"]),
+        status: s(r["Participant Status"]).toLowerCase() === "inactive" ? "inactive" : "active"
+      };
+    });
     const submissions = t.submissions.filter((r) => s(r["Submission ID"])).map((r) => ({
       id: s(r["Submission ID"]),
       participantId: s(r["Participant ID"]),
@@ -502,7 +534,7 @@ var ZCL = (() => {
       fetchedAt: s(r["Live Views Fetched At"]) || void 0
     }));
     const rewards = t.rewards.filter((r) => s(r["Reward ID"])).map((r) => {
-      var _a, _b, _c;
+      var _a2, _b, _c;
       const raw = s(r["Reward Status"]).toLowerCase();
       const status = ["approved", "rejected", "paid"].includes(raw) ? raw : "claimed";
       const date = s(r["Reward Date"]);
@@ -512,7 +544,7 @@ var ZCL = (() => {
         submissionId: s(r["Submission ID"]),
         platform: platformOf(r.Platform),
         milestone: s(r["Highest Milestone"]),
-        amount: (_a = n(r["Reward Amount"])) != null ? _a : 0,
+        amount: (_a2 = n(r["Reward Amount"])) != null ? _a2 : 0,
         status,
         claimedViews: (_b = n(r["Claimed Views"])) != null ? _b : 0,
         claimedAt: s(r["Claim Date"]) || date,
@@ -522,7 +554,7 @@ var ZCL = (() => {
         paidAt: status === "paid" ? date : void 0
       };
     });
-    return { participants, submissions, rewards, milestones: parseMilestones(s(get("Reward Milestones"))), audit: [], settings };
+    return { roster, participants, submissions, rewards, milestones: parseMilestones(s(get("Reward Milestones"))), audit: [], settings };
   }
   function toTables(db) {
     const ps = new Map(db.participants.map((p) => [p.id, p]));
@@ -918,10 +950,13 @@ var ZCL = (() => {
       fn: ({ env: env2 }) => {
         const db = env2.load();
         const ranks = new Map(leaderboard(db).map((r) => [r.participantId, r.rank]));
-        return db.participants.map((p) => {
+        const rows = db.participants.map((p) => {
           var _a;
-          return { ...p, ...totals(db.submissions.filter((s2) => s2.participantId === p.id)), rank: (_a = ranks.get(p.id)) != null ? _a : null, rewards: rewardsOf(db, p.id) };
+          return { ...p, ...totals(db.submissions.filter((s2) => s2.participantId === p.id)), rank: (_a = ranks.get(p.id)) != null ? _a : null, rewards: rewardsOf(db, p.id), inRoster: true };
         });
+        const registered = new Set(db.participants.map((p) => p.employeeId.toLowerCase()));
+        for (const r of db.roster) if (!registered.has(r.employeeId.toLowerCase())) rows.push({ id: `roster-${r.employeeId}`, name: r.name, employeeId: r.employeeId, city: r.city, email: "", registeredAt: "", ...totals([]), rank: null, rewards: 0, notRegistered: true });
+        return rows;
       }
     },
     {
@@ -1194,7 +1229,8 @@ var ZCL = (() => {
         registrations: readRecords(SHEETS.registrations.name),
         submissions: readRecords(SHEETS.submissions.name),
         rewards: readRecords(SHEETS.rewards.name),
-        settings: readRecords(SHEETS.settings.name)
+        settings: readRecords(SHEETS.settings.name),
+        roster: book().getSheetByName(SHEETS.roster.name) ? readRecords(SHEETS.roster.name) : []
       }),
       save: (db) => {
         const t = toTables(db);
