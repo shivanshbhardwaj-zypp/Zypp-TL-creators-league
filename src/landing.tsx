@@ -199,7 +199,7 @@ export function Landing() {
   )
 }
 
-const EMPTY = { name: '', employeeId: '', email: '', city: '', platform: '', url: '', terms: false, website: '' }
+const EMPTY = { name: '', idPrefix: '', employeeId: '', email: '', city: '', platform: '', url: '', terms: false, website: '' }
 
 function EntryForm({ meta }: { meta: any }) {
   const [f, setF] = useState({ ...EMPTY, platform: meta.platforms[0] ?? '' })
@@ -215,7 +215,8 @@ function EntryForm({ meta }: { meta: any }) {
     e.preventDefault()
     setErr('')
     setBusy(true)
-    try { setDone(await api('/public/register', { method: 'POST', body: f })) } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
+    const { idPrefix: _, ...entry } = f
+    try { setDone(await api('/public/register', { method: 'POST', body: { ...entry, employeeId: f.employeeId.trim().toUpperCase() } })) } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
   }
   // The submit response carries a TL session, so the dashboard opens already signed in.
   const openDashboard = () => { if (done?.token) setToken(done.token); window.location.assign(done?.token ? '/me' : '/login') }
@@ -234,7 +235,11 @@ function EntryForm({ meta }: { meta: any }) {
     )}
     <form className="form" onSubmit={submit}>
       <label>Name<input value={f.name} onChange={set('name')} autoComplete="name" maxLength={80} required /></label>
-      <label>Employee ID<input value={f.employeeId} onChange={set('employeeId')} placeholder="MOB1234 or MOBC1234" pattern="\s*[Mm][Oo][Bb]\s*[Cc]?\s*[0-9]{1,10}\s*" title="Enter your full Employee ID, starting with MOB or MOBC" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={30} required /></label>
+      <div className="lx-empid">
+        <label>Employee ID type<select value={f.idPrefix} onChange={set('idPrefix')} required><option value="">Select</option><option>MOB</option><option>MOBC</option></select></label>
+        {/* Capitals come from CSS plus toUpperCase on submit: rewriting the value while typing moves the cursor. */}
+        <label>Employee ID<input value={f.employeeId} onChange={set('employeeId')} placeholder={f.idPrefix ? `e.g. ${f.idPrefix}1234` : 'Choose type first'} disabled={!f.idPrefix} pattern={`\\s*[Mm][Oo][Bb]${f.idPrefix === 'MOBC' ? '[Cc]' : ''}[0-9]{1,10}\\s*`} title={`Enter your full Employee ID, starting with ${f.idPrefix}, for example ${f.idPrefix}1234`} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={30} required /></label>
+      </div>
       <label>Email ID<input type="email" value={f.email} onChange={set('email')} autoComplete="email" maxLength={120} required /></label>
       <label>City<select value={f.city} onChange={set('city')} required><option value="">Choose your city</option>{meta.cities.map((c: string) => <option key={c}>{c}</option>)}</select></label>
       <label>Content platform<select value={f.platform} onChange={set('platform')} required>{meta.platforms.map((p: string) => <option key={p} value={p}>{PLATFORM_LABEL[p]}</option>)}</select></label>
