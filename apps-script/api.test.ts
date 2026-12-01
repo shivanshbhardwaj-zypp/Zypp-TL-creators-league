@@ -2,12 +2,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { seed } from '../server/test-fixture'
-import { leaderboard, summary } from '../server/logic'
+import { leaderboard, nameMatches, summary } from '../server/logic'
 import { handle } from './api'
 import { memEnv } from './test-env'
 import { cityFromLocation, fromTables, parseMilestones, toTables } from './schema'
 
-const FORM = { name: 'Test TL', employeeId: 'ZYP9001', email: 'test.tl@zypp.app', city: 'Bengaluru', platform: 'instagram', url: 'https://www.instagram.com/reel/NewReel01/', terms: true }
+const FORM = { name: 'Test TL', employeeId: 'MOB9001', email: 'test.tl@zypp.app', city: 'Bengaluru', platform: 'instagram', url: 'https://www.instagram.com/reel/NewReel01/', terms: true }
 
 test('sheet rows round-trip without changing any number', () => {
   const db = seed()
@@ -29,7 +29,7 @@ test('landing form: new TL registers once, can add more videos, duplicates and m
   assert.equal(tables().registrations.length, before + 1)
   const sub = tables().submissions.find((s) => s['Submission ID'] === r1.data.submissionId)!
   assert.equal(sub['Verification Status'], 'Active') // no approval step
-  assert.equal(sub['Employee ID'], 'ZYP9001')
+  assert.equal(sub['Employee ID'], 'MOB9001')
   assert.equal(sub['Submission Date'], '2026-11-12')
 
   assert.equal(r1.data.user.role, 'tl')
@@ -188,4 +188,32 @@ test('TL_ROSTER maps every TL to a city; city metrics: participated / total, uni
   assert.equal(db.participants[0].city, 'Delhi') // roster wins over the form's "Delhi NCR"
   const c = Object.fromEntries(summary(db, {}).cities.map((x) => [x.city, [x.tls, x.total, x.videos, x.avgVideos]]))
   assert.deepEqual(c, { Delhi: [1, 1, 3, 3], Jaipur: [1, 3, 1, 1] }) // Jaipur: 1 of 3 TLs took part; avg over participants only
+})
+
+test('landing form checks Employee ID, name and city against TL_ROSTER before saving anything', () => {
+  const { call, tables } = memEnv()
+  const before = JSON.stringify(tables())
+  const bad = (x: object) => { const r = call('/public/register', 'POST', { ...FORM, ...x }); assert.equal(r.status, 400, JSON.stringify(r.data)); return r.data.error }
+  for (const employeeId of ['9001', 'ZYP9001', 'MOBX9001', 'MOB', 'MOB90A1']) assert.match(bad({ employeeId }), /starting with MOB or MOBC/)
+  for (const employeeId of ['MOB9999', 'MOBC9001', 'MOB9002']) assert.match(bad({ employeeId }), /isn’t in our records/) // right number, wrong prefix too
+  const wrongName = bad({ name: 'Someone Else' })
+  assert.equal(wrongName, bad({ city: 'Hyderabad' }))
+  assert.ok(!/TEST TL USER|Bengaluru/.test(wrongName)) // never reveals the roster
+  assert.equal(JSON.stringify(tables()), before)
+
+  const ok = call('/public/register', 'POST', { ...FORM, name: 'Md Testuser', employeeId: ' mobc 9002 ', city: 'Hyderabad' })
+  assert.equal(ok.status, 200, JSON.stringify(ok.data))
+  assert.equal(tables().registrations.at(-1)!['Employee ID'], 'MOBC9002') // saved in roster form
+  const reused = call('/public/register', 'POST', { ...FORM, url: 'https://instagram.com/reel/Other02' })
+  assert.equal(reused.status, 409) // one email can't register two Employee IDs
+  assert.match(reused.data.error, /different Employee ID/)
+
+  const db = seed()
+  db.roster = []
+  assert.equal(memEnv(db).call('/public/register', 'POST', FORM).status, 503)
+})
+
+test('name check allows layout differences but not a different person', () => {
+  for (const [a, b] of [['Testone Alpha Beta', 'TESTONE ALPHABETA'], ['Sampl singh', 'SAMPLE SINGH'], ['Testuser', 'MOHAMMED TESTUSER'], ['Demoname Demoname', 'DEMONAME O'], ['Demo lastname', 'DEMO MIDDLE LASTNAME']]) assert.ok(nameMatches(a, b), a)
+  for (const [a, b] of [['Other Singh', 'SAMPLE SINGH'], ['.', 'DEMO .'], ['Mohammed Otheruser', 'MOHAMMED TESTUSER'], ['a', 'RAJA']]) assert.ok(!nameMatches(a, b), a)
 })

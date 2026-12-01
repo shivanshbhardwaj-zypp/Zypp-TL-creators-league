@@ -1,7 +1,7 @@
 // The whole server side: one request handler that the Apps Script web app (doPost) calls.
 // Platform-free (Sheets, cache, lock and HTTP come in through Env) so it runs unchanged under Node tests.
 import type { AuditEntry, DB, Filters, Platform, Role, Status, Submission } from '../server/types'
-import { claimCheck, claimChecks, claimReward, counted, decideClaim, enabledPlatforms, joinSub, leaderboard, nextId, position, rewardsOf, summary, tlDashboard, toPublic, totals, videoKey } from '../server/logic'
+import { claimCheck, claimChecks, claimReward, counted, decideClaim, enabledPlatforms, joinSub, leaderboard, nameMatches, nextId, position, rewardsOf, summary, tlDashboard, toPublic, totals, videoKey } from '../server/logic'
 import { fetchViews, type HttpFn } from '../server/apify'
 import { fetchYouTubeViews } from '../server/youtube'
 import { milestoneLabel } from './schema'
@@ -37,7 +37,7 @@ const fail = (status: number, msg: string): never => { throw new HttpError(statu
 const SESSION_SECONDS = 6 * 3600 // CacheService maximum
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-const EMP_ID = /^[A-Za-z0-9][A-Za-z0-9/_-]{1,29}$/
+const EMP_ID = /^MOBC?\d{1,10}$/
 const URL_RULES: Record<Platform, RegExp> = {
   instagram: /^https:\/\/(www\.)?instagram\.com\/(reel|reels|p)\/[\w-]+\/?(\?.*)?$/i,
   youtube: /^https:\/\/((www|m)\.)?(youtube\.com\/(shorts\/[\w-]+|watch\?v=[\w-]+)|youtu\.be\/[\w-]+)/i,
@@ -144,9 +144,9 @@ const ROUTES: Route[] = [
   {
     method: 'POST', re: /^\/public\/register$/, role: 'public', write: true, fn: ({ env, body }) => {
       if (str(body.website)) return { ok: true } // honeypot field: bots fill it, people never see it
-      const name = str(body.name), employeeId = str(body.employeeId), email = str(body.email)?.toLowerCase(), city = str(body.city)
+      const name = str(body.name), employeeId = str(body.employeeId)?.replace(/\s+/g, '').toUpperCase(), email = str(body.email)?.toLowerCase(), city = str(body.city)
       if (!name || name.length > 80) fail(400, 'Enter your full name')
-      if (!employeeId || !EMP_ID.test(employeeId)) fail(400, 'Enter a valid Employee ID')
+      if (!employeeId || !EMP_ID.test(employeeId)) fail(400, 'Enter your full Employee ID, starting with MOB or MOBC (for example MOB1234 or MOBC1234)')
       if (!email || email.length > 120 || !EMAIL.test(email)) fail(400, 'Enter a valid email ID')
       if (body.terms !== true) fail(400, 'Please accept the Terms and Conditions')
       rateLimit(env, `reg_all_${env.now().slice(0, 16)}`, 120, 120, 'The form is busy right now. Please try again in a minute.')
@@ -154,12 +154,19 @@ const ROUTES: Route[] = [
       const db = env.load()
       if (!isOpen(db, env.today())) fail(403, 'Submissions are closed for this campaign')
       if (!city || !db.settings.cities.includes(city)) fail(400, 'Choose your city')
+      // TL_ROSTER decides who can enter. An empty roster blocks entries rather than letting unchecked ones in.
+      if (!db.roster.length) fail(503, 'Employee details can’t be checked right now. Please try again later.')
+      const tl = db.roster.find((r) => r.employeeId.toUpperCase() === employeeId)
+      if (!tl) fail(400, 'This Employee ID isn’t in our records. Check the number and whether it starts with MOB or MOBC, or contact the campaign team.')
+      // One message for both, so the form never reveals whose ID it is or which detail was right.
+      if (!nameMatches(name!, tl!.name) || tl!.city !== city) fail(400, 'Your name or city doesn’t match our records for this Employee ID. Check your details, or contact the campaign team.')
       let p = db.participants.find((x) => x.employeeId.toLowerCase() === employeeId!.toLowerCase())
       const isNew = !p
       if (p) {
         if (p.email !== email) fail(409, 'This Employee ID is already registered with a different email ID. Use the email you registered with, or contact the campaign team.')
         if (p.status !== 'active') fail(403, 'This TL registration is inactive. Please contact the campaign team.')
       } else {
+        if (db.participants.some((x) => x.email === email)) fail(409, 'This email ID is already registered with a different Employee ID. Check your Employee ID, or contact the campaign team.')
         p = { id: nextId('P', db.participants.map((x) => x.id), 3), name: name!, employeeId: employeeId!, email: email!, city: city!, registeredAt: env.today(), status: 'active' }
         db.participants.push(p)
       }

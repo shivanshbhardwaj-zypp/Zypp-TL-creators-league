@@ -323,3 +323,17 @@ export function tlDashboard(db: DB, pid: string) {
     top3: toPublic(overall.slice(0, 3), pid),
   }
 }
+
+const NAME_TITLES = /^(md|mohd|moh?amm?[ae]d|muhamm?[ae]d)$/
+function nameWords(name: string) {
+  const all = name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1) // initials are often left out
+  const rest = all.filter((w) => !NAME_TITLES.test(w))
+  return rest.length ? rest : all
+}
+/** Same person despite case, spacing, initials or a missing surname: every word of one name appears in the other. */
+// shortcut: a one-word surname such as "Singh" also matches; ask for the roster phone number if stronger proof is needed.
+export function nameMatches(a: string, b: string) {
+  const within = (x: string[], y: string[]) => x.some((w) => w.length > 2) && x.every((w) => y.join('').includes(w))
+  const A = nameWords(a), B = nameWords(b)
+  return within(A, B) || within(B, A)
+}

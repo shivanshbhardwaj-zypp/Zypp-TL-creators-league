@@ -11,7 +11,7 @@ export function memEnv(db0: DB = seed(), props: Record<string, string> = { ADMIN
   let n = 0
   let nightly = false
   const env: Env = {
-    load: () => fromTables(JSON.parse(JSON.stringify(tables))),
+    load: () => ({ ...fromTables(JSON.parse(JSON.stringify(tables))), roster: db0.roster }),
     save: (db) => { tables = toTables(db); logs.push(...db.audit); db.audit = [] },
     appendLog: (es) => { logs.push(...es) },
     readLogs: (l) => logs.slice(-l).reverse(),

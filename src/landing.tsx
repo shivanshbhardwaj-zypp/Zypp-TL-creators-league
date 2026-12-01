@@ -234,7 +234,7 @@ function EntryForm({ meta }: { meta: any }) {
     )}
     <form className="form" onSubmit={submit}>
       <label>Name<input value={f.name} onChange={set('name')} autoComplete="name" maxLength={80} required /></label>
-      <label>Employee ID<input value={f.employeeId} onChange={set('employeeId')} maxLength={30} required /></label>
+      <label>Employee ID<input value={f.employeeId} onChange={set('employeeId')} placeholder="MOB1234 or MOBC1234" pattern="\s*[Mm][Oo][Bb]\s*[Cc]?\s*[0-9]{1,10}\s*" title="Enter your full Employee ID, starting with MOB or MOBC" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={30} required /></label>
       <label>Email ID<input type="email" value={f.email} onChange={set('email')} autoComplete="email" maxLength={120} required /></label>
       <label>City<select value={f.city} onChange={set('city')} required><option value="">Choose your city</option>{meta.cities.map((c: string) => <option key={c}>{c}</option>)}</select></label>
       <label>Content platform<select value={f.platform} onChange={set('platform')} required>{meta.platforms.map((p: string) => <option key={p} value={p}>{PLATFORM_LABEL[p]}</option>)}</select></label>

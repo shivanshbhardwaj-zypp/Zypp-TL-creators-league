@@ -74,7 +74,10 @@ export function seed(): DB {
   })
 
   const db: DB = {
-    roster: [],
+    roster: [
+      { employeeId: 'MOB9001', name: 'TEST TL USER', city: 'Bengaluru' },
+      { employeeId: 'MOBC9002', name: 'MOHAMMED TESTUSER', city: 'Hyderabad' },
+    ],
     participants,
     submissions,
     milestones: [

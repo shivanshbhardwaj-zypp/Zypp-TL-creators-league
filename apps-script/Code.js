@@ -329,6 +329,17 @@ var ZCL = (() => {
       top3: toPublic(overall.slice(0, 3), pid)
     };
   }
+  var NAME_TITLES = /^(md|mohd|moh?amm?[ae]d|muhamm?[ae]d)$/;
+  function nameWords(name) {
+    const all = name.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1);
+    const rest = all.filter((w) => !NAME_TITLES.test(w));
+    return rest.length ? rest : all;
+  }
+  function nameMatches(a, b) {
+    const within = (x, y) => x.some((w) => w.length > 2) && x.every((w) => y.join("").includes(w));
+    const A = nameWords(a), B = nameWords(b);
+    return within(A, B) || within(B, A);
+  }
 
   // server/apify.ts
   var DEFAULT_ACTORS = { instagram: "apify~instagram-scraper", youtube: "streamers~youtube-scraper", facebook: "apify~facebook-posts-scraper" };
@@ -657,7 +668,7 @@ var ZCL = (() => {
   var SESSION_SECONDS = 6 * 3600;
   var str = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-  var EMP_ID = /^[A-Za-z0-9][A-Za-z0-9/_-]{1,29}$/;
+  var EMP_ID = /^MOBC?\d{1,10}$/;
   var URL_RULES = {
     instagram: /^https:\/\/(www\.)?instagram\.com\/(reel|reels|p)\/[\w-]+\/?(\?.*)?$/i,
     youtube: /^https:\/\/((www|m)\.)?(youtube\.com\/(shorts\/[\w-]+|watch\?v=[\w-]+)|youtu\.be\/[\w-]+)/i,
@@ -769,11 +780,11 @@ var ZCL = (() => {
       role: "public",
       write: true,
       fn: ({ env: env2, body }) => {
-        var _a;
+        var _a, _b;
         if (str(body.website)) return { ok: true };
-        const name = str(body.name), employeeId = str(body.employeeId), email = (_a = str(body.email)) == null ? void 0 : _a.toLowerCase(), city = str(body.city);
+        const name = str(body.name), employeeId = (_a = str(body.employeeId)) == null ? void 0 : _a.replace(/\s+/g, "").toUpperCase(), email = (_b = str(body.email)) == null ? void 0 : _b.toLowerCase(), city = str(body.city);
         if (!name || name.length > 80) fail(400, "Enter your full name");
-        if (!employeeId || !EMP_ID.test(employeeId)) fail(400, "Enter a valid Employee ID");
+        if (!employeeId || !EMP_ID.test(employeeId)) fail(400, "Enter your full Employee ID, starting with MOB or MOBC (for example MOB1234 or MOBC1234)");
         if (!email || email.length > 120 || !EMAIL.test(email)) fail(400, "Enter a valid email ID");
         if (body.terms !== true) fail(400, "Please accept the Terms and Conditions");
         rateLimit(env2, `reg_all_${env2.now().slice(0, 16)}`, 120, 120, "The form is busy right now. Please try again in a minute.");
@@ -781,12 +792,17 @@ var ZCL = (() => {
         const db = env2.load();
         if (!isOpen(db, env2.today())) fail(403, "Submissions are closed for this campaign");
         if (!city || !db.settings.cities.includes(city)) fail(400, "Choose your city");
+        if (!db.roster.length) fail(503, "Employee details can’t be checked right now. Please try again later.");
+        const tl = db.roster.find((r) => r.employeeId.toUpperCase() === employeeId);
+        if (!tl) fail(400, "This Employee ID isn’t in our records. Check the number and whether it starts with MOB or MOBC, or contact the campaign team.");
+        if (!nameMatches(name, tl.name) || tl.city !== city) fail(400, "Your name or city doesn’t match our records for this Employee ID. Check your details, or contact the campaign team.");
         let p = db.participants.find((x) => x.employeeId.toLowerCase() === employeeId.toLowerCase());
         const isNew = !p;
         if (p) {
           if (p.email !== email) fail(409, "This Employee ID is already registered with a different email ID. Use the email you registered with, or contact the campaign team.");
           if (p.status !== "active") fail(403, "This TL registration is inactive. Please contact the campaign team.");
         } else {
+          if (db.participants.some((x) => x.email === email)) fail(409, "This email ID is already registered with a different Employee ID. Check your Employee ID, or contact the campaign team.");
           p = { id: nextId("P", db.participants.map((x) => x.id), 3), name, employeeId, email, city, registeredAt: env2.today(), status: "active" };
           db.participants.push(p);
         }
